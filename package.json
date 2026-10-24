@@ -1,0 +1,61 @@
+{
+  "name": "llm-cli-connectors",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenAI-compatible Chat Completions bridge for sandboxed local LLM CLIs",
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "llm-cli-connectors": "./dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/lib.d.ts",
+      "import": "./dist/lib.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "npm run build --silent && node dist/index.js",
+    "build": "tsc -p config/tsconfig.build.json",
+    "test": "vitest run",
+    "test:frameworks": "npm run build --silent && vitest run test/frameworks",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "tsx scripts/test-mutation.ts",
+    "smoke:frameworks": "npm run build --silent && tsx scripts/smoke-frameworks.ts",
+    "smoke:backend": "tsx test/smoke/live-backend.ts"
+  },
+  "devDependencies": {
+    "@ai-sdk/openai-compatible": "3.0.75",
+    "@arethetypeswrong/cli": "0.18.5",
+    "@langchain/core": "1.2.20",
+    "@langchain/openai": "1.6.3",
+    "@mastra/core": "1.79.0",
+    "@mastra/libsql": "1.27.0",
+    "@mastra/memory": "1.39.0",
+    "@nielspeter/ts-archunit": "0.61.0",
+    "@stryker-mutator/core": "10.0.0",
+    "@stryker-mutator/vitest-runner": "10.0.0",
+    "@types/node": "24.13.5",
+    "@vitest/coverage-v8": "4.1.11",
+    "ai": "7.0.148",
+    "dependency-cruiser": "17.4.3",
+    "fast-check": "4.10.1",
+    "knip": "6.32.2",
+    "langchain": "1.5.18",
+    "oxlint": "1.79.0",
+    "prettier": "3.9.6",
+    "publint": "0.3.24",
+    "tsx": "4.23.12",
+    "typescript": "6.0.3",
+    "vitest": "4.1.11",
+    "zod": "4.6.7"
+  }
+}
