@@ -133,7 +133,7 @@ init: check
 run *ARGS:
     @echo ""
     @printf "\033[34m=== Running CLI from Source ===\033[0m\n"
-    @npm run --silent dev {{ ARGS }}
+    @npm run --silent dev -- {{ ARGS }}
     @printf "\033[32m✓ run completed successfully\033[0m\n"
     @echo ""
 
