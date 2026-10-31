@@ -9,12 +9,37 @@ import { chmod, mkdir, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { ChatService, type BridgeEvent } from '../application/complete-chat.js'
 import { parseChatRequest } from '../application/parse-chat-request.js'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { BridgeError, record, string } from '../domain/chat-completion.js'
 import {
+  type ApiModelConfiguration,
+  type CliModelConfiguration,
+  isCliModel,
   type ServerConfiguration,
   validateRequestSettings,
 } from './configuration.js'
 import { prepareSocketPath } from './socket-path.js'
+import type { UpstreamResponse } from './upstream.js'
+
+export type ForwardRequest = (
+  model: ApiModelConfiguration,
+  body: Readonly<Record<string, unknown>>,
+  signal: AbortSignal,
+) => Promise<UpstreamResponse>
+
+function apiModel(
+  config: ServerConfiguration,
+  raw: unknown,
+): ApiModelConfiguration | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return undefined
+  const requested = (raw as Record<string, unknown>)['model']
+  return config.models.find(
+    (candidate): candidate is ApiModelConfiguration =>
+      candidate.backend === 'api' && candidate.id === requested,
+  )
+}
 
 async function body(request: IncomingMessage, limit: number): Promise<unknown> {
   const chunks: Buffer[] = []
@@ -128,6 +153,7 @@ export async function startHttpServer(
   config: ServerConfiguration,
   service: ChatService,
   event: (event: BridgeEvent) => void,
+  forward: ForwardRequest,
 ): Promise<{ baseUrl: string; close(): Promise<void> }> {
   let nextConnection = 0
   const connectionIds = new WeakMap<IncomingMessage['socket'], number>()
@@ -175,9 +201,33 @@ export async function startHttpServer(
           connectionId: connectionIds.get(request.socket),
         },
       })
+      const target = apiModel(config, raw)
+      if (target !== undefined) {
+        const upstream = await forward(
+          target,
+          raw as Record<string, unknown>,
+          controller.signal,
+        )
+        event({
+          type: 'forward',
+          sessionId: '',
+          data: {
+            model: target.id,
+            upstream: target.upstream,
+            status: upstream.status,
+          },
+        })
+        response.writeHead(upstream.status, {
+          'content-type': upstream.contentType,
+        })
+        if (upstream.body === null) response.end()
+        else await pipeline(Readable.fromWeb(upstream.body), response)
+        return
+      }
       const parsed = parseChatRequest(raw)
       const model = config.models.find(
-        (candidate) => candidate.id === parsed.model,
+        (candidate): candidate is CliModelConfiguration =>
+          isCliModel(candidate) && candidate.id === parsed.model,
       )
       if (model === undefined)
         throw new BridgeError('not_found', 'model not found', 'model')

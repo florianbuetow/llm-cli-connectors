@@ -1,4 +1,4 @@
-import type { ModelConfiguration } from './configuration.js'
+import type { CliModelConfiguration } from './configuration.js'
 
 const runtimeKeys = new Set([
   'HOME',
@@ -25,7 +25,7 @@ const runtimeKeys = new Set([
   'LLM_CLI_TMUX_SOCKET',
 ])
 const authenticationKeys: Record<
-  ModelConfiguration['backend'],
+  CliModelConfiguration['backend'],
   readonly string[]
 > = {
   claude: [
@@ -49,7 +49,7 @@ const authenticationKeys: Record<
 
 export function launchEnvironment(
   source: Readonly<Record<string, string>>,
-  model: ModelConfiguration,
+  model: CliModelConfiguration,
 ): Readonly<Record<string, string>> {
   const result: Record<string, string> = {}
   for (const [key, value] of Object.entries(source)) {

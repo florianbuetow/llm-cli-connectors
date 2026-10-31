@@ -7,6 +7,11 @@ import { describe, expect, it } from 'vitest'
 import { ChatService } from '../../src/application/complete-chat.js'
 import { startHttpServer } from '../../src/cli/http-server.js'
 import type { ServerConfiguration } from '../../src/cli/configuration.js'
+import type { ForwardRequest } from '../../src/cli/http-server.js'
+
+const noForward: ForwardRequest = () => {
+  throw new Error('must not forward')
+}
 
 function unixPost(
   socketPath: string,
@@ -115,10 +120,15 @@ describe('HTTP contract', () => {
         throw new Error('must not start')
       },
     })
-    const server = await startHttpServer(config, service, (event) => {
-      if (event.type === 'http')
-        throw new Error('sensitive implementation detail')
-    })
+    const server = await startHttpServer(
+      config,
+      service,
+      (event) => {
+        if (event.type === 'http')
+          throw new Error('sensitive implementation detail')
+      },
+      noForward,
+    )
     try {
       const response = await fetch(`${server.baseUrl}/chat/completions`, {
         method: 'POST',
@@ -198,8 +208,11 @@ describe('HTTP contract', () => {
         }
       },
     })
-    const server = await startHttpServer(config, service, (event) =>
-      events.push(event),
+    const server = await startHttpServer(
+      config,
+      service,
+      (event) => events.push(event),
+      noForward,
     )
     try {
       const unauthenticated = await fetch(`${server.baseUrl}/models`)
@@ -547,7 +560,12 @@ describe('HTTP contract', () => {
         }
       },
     })
-    const server = await startHttpServer(config, service, () => undefined)
+    const server = await startHttpServer(
+      config,
+      service,
+      () => undefined,
+      noForward,
+    )
     const headers = {
       authorization: 'Bearer test-key',
       'content-type': 'application/json',

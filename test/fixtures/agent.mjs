@@ -48,24 +48,26 @@ const ready = call('initialize', {
   return result
 })
 
-async function handle(line) {
+function blockText(prompt, label) {
+  const marker = `${label}:\n`
+  const start = prompt.lastIndexOf(marker)
+  if (start < 0) return ''
+  const contentStart = start + marker.length
+  const next = prompt.indexOf('\n\n', contentStart)
+  return prompt.slice(contentStart, next < 0 ? undefined : next)
+}
+
+async function handle(prompt) {
   const { tools } = await ready
-  const messages = JSON.parse(line)
-  const text = (message) =>
-    typeof message.content === 'string'
-      ? message.content
-      : Array.isArray(message.content)
-        ? message.content.map((part) => part.text).join('')
-        : ''
-  for (const message of messages) {
-    const match = /Remember the project codename ([A-Za-z]+)\./.exec(
-      text(message),
-    )
-    if (match !== null) codename = match[1]
-  }
-  const last = text(messages.at(-1))
+  const match = /Remember the project codename ([A-Za-z]+)\./.exec(prompt)
+  if (match !== null) codename = match[1]
+  const last = blockText(prompt, 'MESSAGE FROM USER')
+  if (last === '' && prompt.startsWith('RESULT FROM TOOL CALL:')) return
+  const toolResult = blockText(prompt, 'RESULT FROM TOOL CALL')
   let answer
-  if (last.includes('get_test_value')) {
+  if (toolResult !== '') {
+    answer = toolResult.split('\n').slice(1).join('\n')
+  } else if (last.includes('get_test_value')) {
     const tool = tools.find((candidate) =>
       candidate.description.startsWith('get_test_value:'),
     )
@@ -95,15 +97,23 @@ async function handle(line) {
 }
 
 let serial = Promise.resolve()
+let promptLines = []
+let promptTimer
 createInterface({ input: process.stdin, terminal: false }).on(
   'line',
   (line) => {
-    serial = serial
-      .then(() => handle(line))
-      .catch((error) => {
-        process.stderr.write(`${error.stack}\n`)
-        process.exit(1)
-      })
+    promptLines.push(line)
+    clearTimeout(promptTimer)
+    promptTimer = setTimeout(() => {
+      const prompt = promptLines.join('\n')
+      promptLines = []
+      serial = serial
+        .then(() => handle(prompt))
+        .catch((error) => {
+          process.stderr.write(`${error.stack}\n`)
+          process.exit(1)
+        })
+    }, 250)
   },
 )
 process.on('SIGTERM', () => {

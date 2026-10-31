@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { BridgeError, keys, record, string } from '../domain/chat-completion.js'
 
-export interface ModelConfiguration {
+export interface CliModelConfiguration {
   readonly id: string
   readonly backend: 'claude' | 'codex' | 'grok' | 'antigravity' | 'fixture'
   readonly executable: string
@@ -10,6 +10,21 @@ export interface ModelConfiguration {
   readonly model: string
   readonly settings: Readonly<Record<string, unknown>>
   readonly environment: Readonly<Record<string, string>>
+}
+
+/** A model served by forwarding requests to a named OpenAI-compatible API. */
+export interface ApiModelConfiguration {
+  readonly id: string
+  readonly backend: 'api'
+  readonly upstream: string
+  readonly model: string
+}
+
+export type ModelConfiguration = CliModelConfiguration | ApiModelConfiguration
+
+export interface UpstreamConfiguration {
+  readonly baseUrl: string
+  readonly apiKeyEnv?: string
 }
 
 export interface ServerConfiguration {
@@ -25,10 +40,17 @@ export interface ServerConfiguration {
     readonly key: string
     readonly scope: string
   }[]
+  readonly upstreams?: Readonly<Record<string, UpstreamConfiguration>>
   readonly models: readonly ModelConfiguration[]
 }
 
-type BackendName = ModelConfiguration['backend']
+export function isCliModel(
+  model: ModelConfiguration,
+): model is CliModelConfiguration {
+  return model.backend !== 'api'
+}
+
+type BackendName = CliModelConfiguration['backend']
 
 const publicSettings: Readonly<Record<BackendName, readonly string[]>> = {
   claude: ['reasoning_effort'],
@@ -186,6 +208,7 @@ export function parseServerConfiguration(input: unknown): ServerConfiguration {
       'idleTimeoutMs',
       'maxBodyBytes',
       'credentials',
+      'upstreams',
       'models',
     ],
     'config.',
@@ -234,8 +257,26 @@ export function parseServerConfiguration(input: unknown): ServerConfiguration {
       'models must not be empty',
       'models',
     )
+  const upstreams =
+    c['upstreams'] === undefined ? undefined : parseUpstreams(c['upstreams'])
   const models = c['models'].map((item): ModelConfiguration => {
     const model = record(item, 'model')
+    if (model['backend'] === 'api') {
+      keys(model, ['id', 'backend', 'upstream', 'model'], 'models.')
+      const upstream = string(model['upstream'], 'upstream')
+      if (upstreams?.[upstream] === undefined)
+        throw new BridgeError(
+          'invalid_request',
+          `upstream ${upstream} is not configured`,
+          'upstream',
+        )
+      return {
+        id: string(model['id'], 'id'),
+        backend: 'api',
+        upstream,
+        model: string(model['model'], 'model'),
+      }
+    }
     keys(
       model,
       [
@@ -291,8 +332,39 @@ export function parseServerConfiguration(input: unknown): ServerConfiguration {
     idleTimeoutMs: positive(c['idleTimeoutMs'], 'idleTimeoutMs'),
     maxBodyBytes: positive(c['maxBodyBytes'], 'maxBodyBytes'),
     credentials,
+    ...(upstreams === undefined ? {} : { upstreams }),
     models,
   }
+}
+
+function parseUpstreams(
+  input: unknown,
+): Readonly<Record<string, UpstreamConfiguration>> {
+  const upstreams: Record<string, UpstreamConfiguration> = {}
+  for (const [name, value] of Object.entries(record(input, 'upstreams'))) {
+    const upstream = record(value, `upstreams.${name}`)
+    keys(upstream, ['baseUrl', 'apiKeyEnv'], `upstreams.${name}.`)
+    const baseUrl = string(upstream['baseUrl'], `upstreams.${name}.baseUrl`)
+    const protocol = URL.canParse(baseUrl) ? new URL(baseUrl).protocol : ''
+    if (protocol !== 'http:' && protocol !== 'https:')
+      throw new BridgeError(
+        'invalid_request',
+        `upstreams.${name}.baseUrl must be an http or https URL`,
+        `upstreams.${name}.baseUrl`,
+      )
+    upstreams[name] = {
+      baseUrl: baseUrl.replace(/\/+$/u, ''),
+      ...(upstream['apiKeyEnv'] === undefined
+        ? {}
+        : {
+            apiKeyEnv: string(
+              upstream['apiKeyEnv'],
+              `upstreams.${name}.apiKeyEnv`,
+            ),
+          }),
+    }
+  }
+  return upstreams
 }
 
 export async function loadConfiguration(

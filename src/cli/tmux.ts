@@ -21,6 +21,7 @@ import {
   type DiscoveredMcpServer,
   type McpLaunchConfiguration,
 } from './backends/index.js'
+import { formatPrompt } from './prompt-format.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -768,11 +769,14 @@ export async function launchSession(
       }
       let payload: string
       try {
-        payload = JSON.stringify(messages)
+        payload = formatPrompt(messages)
       } catch (error: unknown) {
-        throw new TmuxSessionError('messages are not JSON serializable', {
-          cause: error,
-        })
+        throw new TmuxSessionError(
+          'messages cannot be formatted as a text prompt',
+          {
+            cause: error,
+          },
+        )
       }
       if (turnEndMarker !== undefined) {
         await rm(turnEndMarker.path, { force: true })

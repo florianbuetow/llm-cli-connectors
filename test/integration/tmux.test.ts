@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, test } from 'vitest'
 
+import { formatPrompt } from '../../src/cli/prompt-format.js'
 import { launchSession, type LaunchedSession } from '../../src/cli/tmux.js'
 import {
   registerOwnedTmuxServer,
@@ -141,7 +142,7 @@ describe('tmux runtime', () => {
     ).resolves.toBeDefined()
   })
 
-  test('launches an interactive fixture and injects literal JSON through a named buffer', async () => {
+  test('launches an interactive fixture and injects readable chat text through a named buffer', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'llm-cli-test-'))
     directories.push(directory)
     const output = join(directory, 'events.jsonl')
@@ -176,19 +177,17 @@ describe('tmux runtime', () => {
         content: `line one\nline two \`$(touch nope)\` “unicode λ” ${'x'.repeat(320_000)}`,
       },
     ]
+    const prompt = formatPrompt(messages)
+    const recordedPrompt = prompt.replaceAll('\n', '')
     await session.inject(messages)
     const contents = await eventually(async () => {
       const value = await readFile(output, 'utf8')
-      expect(value).toContain(JSON.stringify(messages))
+      expect(value).toContain(recordedPrompt)
       return value
     }, 300)
-    expect(contents.trim()).toBe(JSON.stringify(messages))
-    expect(await session.alive()).toBe(true)
-    const cyclic: unknown[] = []
-    cyclic.push(cyclic)
-    await expect(session.inject(cyclic)).rejects.toThrow(
-      'messages are not JSON serializable',
-    )
+    expect(contents.trim()).toBe(recordedPrompt)
+    expect(contents).toContain('MESSAGE FROM USER:line one')
+    expect(contents).not.toContain('[{"role":"user"')
     expect(await session.alive()).toBe(true)
     await session.stop()
     expect(await session.alive()).toBe(false)

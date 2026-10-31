@@ -79,12 +79,15 @@ help:
     @echo ""
     @printf "\033[0;33mSetup & Lifecycle:\033[0m\n"
     @printf "  %-40s %s\n" "init" "Install dependencies and activate the pre-commit hook"
+    @printf "  %-40s %s\n" "start [SESSION]" "Start the bridge in a named tmux session"
+    @printf "  %-40s %s\n" "stop [SESSION]" "Gracefully stop the named bridge tmux session"
     @printf "  %-40s %s\n" "destroy" "Remove dependencies and generated artifacts"
     @printf "  %-40s %s\n" "check" "Check prerequisites"
     @printf "  %-40s %s\n" "help" "Show this help message"
     @echo ""
     @printf "\033[0;33mRun & Build:\033[0m\n"
     @printf "  %-40s %s\n" "run -- <args>" "Run the CLI from source (e.g. just run -- --help)"
+    @printf "  %-40s %s\n" "debug" "Watch and attach to bridge backend tmux sessions"
     @printf "  %-40s %s\n" "build" "Compile production JavaScript"
     @echo ""
     @printf "\033[0;33mCode Quality:\033[0m\n"
@@ -130,11 +133,91 @@ init: check
     @printf "\033[32m✓ init completed successfully\033[0m\n"
     @echo ""
 
+start SESSION="llm-cli-connectors-bridge":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo ""
+    printf "\033[34m=== Starting Bridge Session ===\033[0m\n"
+    session={{quote(SESSION)}}
+    if [[ ! "$session" =~ ^[A-Za-z0-9_-]+$ ]]; then
+        printf "\033[31m✗ start failed: invalid tmux session name\033[0m\n"
+        exit 1
+    fi
+    if [[ ! -f data/runtime/server.json ]]; then
+        printf "\033[31m✗ start failed: data/runtime/server.json is missing\033[0m\n"
+        printf "  Copy server.template.json there and fill in your paths, key, and models.\n"
+        exit 1
+    fi
+    endpoint=$(node -e 'const c=JSON.parse(require("node:fs").readFileSync("data/runtime/server.json","utf8"));process.stdout.write("http://"+c.host+":"+c.port+"/v1/models")')
+    if ! tmux has-session -t "=$session" 2>/dev/null; then
+        if curl --silent --max-time 1 --output /dev/null "$endpoint"; then
+            printf "\033[31m✗ start failed: %s is already served by another process\033[0m\n" "$endpoint"
+            exit 1
+        fi
+        tmux new-session -d -s "$session" -c "$PWD" 'TERM=tmux-256color just run serve --config data/runtime/server.json'
+    fi
+    deadline=$((SECONDS + 15))
+    while tmux has-session -t "=$session" 2>/dev/null; do
+        if status=$(curl --silent --max-time 1 --output /dev/null --write-out '%{http_code}' "$endpoint"); then
+            if [[ "$status" == "401" ]]; then
+                printf "\033[32m✓ bridge session %s is serving %s\033[0m\n" "$session" "$endpoint"
+                echo ""
+                exit 0
+            fi
+        fi
+        if (( SECONDS >= deadline )); then
+            printf "\033[31m✗ start failed: bridge session %s did not become ready\033[0m\n" "$session"
+            exit 1
+        fi
+        sleep 0.2
+    done
+    printf "\033[31m✗ start failed: bridge session %s exited\033[0m\n" "$session"
+    exit 1
+
+stop SESSION="llm-cli-connectors-bridge":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo ""
+    printf "\033[34m=== Stopping Bridge Session ===\033[0m\n"
+    session={{quote(SESSION)}}
+    if [[ ! "$session" =~ ^[A-Za-z0-9_-]+$ ]]; then
+        printf "\033[31m✗ stop failed: invalid tmux session name\033[0m\n"
+        exit 1
+    fi
+    if ! tmux has-session -t "=$session" 2>/dev/null; then
+        printf "\033[32m✓ bridge session %s is already stopped\033[0m\n" "$session"
+        echo ""
+        exit 0
+    fi
+    pane=$(tmux list-panes -t "=$session" -F '#{pane_id}')
+    if [[ -z "$pane" || "$pane" == *$'\n'* ]]; then
+        printf "\033[31m✗ stop failed: bridge session %s must contain exactly one pane\033[0m\n" "$session"
+        exit 1
+    fi
+    tmux send-keys -t "$pane" C-c
+    deadline=$((SECONDS + 15))
+    while tmux has-session -t "=$session" 2>/dev/null; do
+        if (( SECONDS >= deadline )); then
+            printf "\033[31m✗ stop failed: bridge session %s did not stop within 15 seconds\033[0m\n" "$session"
+            exit 1
+        fi
+        sleep 0.1
+    done
+    printf "\033[32m✓ bridge session %s and its backend sessions stopped\033[0m\n" "$session"
+    echo ""
+
 run *ARGS:
     @echo ""
     @printf "\033[34m=== Running CLI from Source ===\033[0m\n"
     @npm run --silent dev -- {{ ARGS }}
     @printf "\033[32m✓ run completed successfully\033[0m\n"
+    @echo ""
+
+debug: start
+    @echo ""
+    @printf "\033[34m=== Watching Backend Sessions ===\033[0m\n"
+    @bash scripts/debug-backends.sh
+    @printf "\033[32m✓ debug completed successfully\033[0m\n"
     @echo ""
 
 build:
@@ -215,7 +298,9 @@ code-security:
 code-secrets:
     @echo ""
     @printf "\033[34m=== Scanning for Secrets ===\033[0m\n"
-    @gitleaks dir . --config .gitleaks.toml --no-banner --redact
+    @gitleaks git . --config .gitleaks.toml --no-banner --redact
+    @gitleaks git . --pre-commit --staged --config .gitleaks.toml --no-banner --redact
+    @gitleaks git . --pre-commit --config .gitleaks.toml --no-banner --redact
     @printf "\033[32m✓ code-secrets completed successfully\033[0m\n"
     @echo ""
 

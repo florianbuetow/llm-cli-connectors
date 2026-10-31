@@ -10,6 +10,11 @@ const mocks = vi.hoisted(() => ({
   launchSession: vi.fn(),
   startHttpServer: vi.fn(),
   writeFile: vi.fn(),
+  forwardChatCompletion: vi.fn(),
+}))
+
+vi.mock('../../src/cli/upstream.js', () => ({
+  forwardChatCompletion: mocks.forwardChatCompletion,
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -27,7 +32,11 @@ vi.mock('../../src/cli/http-server.js', () => ({
 }))
 
 import { parseChatRequest } from '../../src/application/parse-chat-request.js'
-import type { ServerConfiguration } from '../../src/cli/configuration.js'
+import type {
+  ApiModelConfiguration,
+  ServerConfiguration,
+} from '../../src/cli/configuration.js'
+import type { ForwardRequest } from '../../src/cli/http-server.js'
 import { startBridge } from '../../src/cli/serve.js'
 
 const directories: string[] = []
@@ -318,5 +327,146 @@ describe('startBridge composition', () => {
     await expect(stat(dirname(mcpPath))).rejects.toMatchObject({
       code: 'ENOENT',
     })
+  })
+})
+
+describe('API pass-through wiring', () => {
+  const apiModel: ApiModelConfiguration = {
+    id: 'qwen-local',
+    backend: 'api',
+    upstream: 'lmstudio',
+    model: 'qwen3-0.6b-mlx',
+  }
+  async function apiConfig(
+    upstreams: ServerConfiguration['upstreams'],
+  ): Promise<ServerConfiguration> {
+    const directory = await mkdtemp(join(tmpdir(), 'serve-upstream-'))
+    directories.push(directory)
+    return {
+      host: '127.0.0.1',
+      port: 0,
+      stateDirectory: join(directory, 'state'),
+      socketPath: join(directory, 'router.sock'),
+      requestTimeoutMs: 7_000,
+      toolTimeoutMs: 5_000,
+      idleTimeoutMs: 60_000,
+      maxBodyBytes: 100_000,
+      credentials: [{ key: 'test-key', scope: 'owner' }],
+      ...(upstreams === undefined ? {} : { upstreams }),
+      models: [apiModel],
+    }
+  }
+  const runtime = {
+    entrypoint: '/opt/bridge/dist/index.js',
+    nodeExecutable: '/opt/test/node',
+    event: () => undefined,
+  }
+
+  it('fails before serving when an upstream key variable is missing', async () => {
+    const config = await apiConfig({
+      lmstudio: { baseUrl: 'http://127.0.0.1:1234/v1', apiKeyEnv: 'LM_KEY' },
+    })
+    await expect(
+      startBridge(config, { ...runtime, environment: { LM_KEY: '' } }),
+    ).rejects.toThrow(
+      'environment variable LM_KEY for upstream lmstudio is not set',
+    )
+    await expect(stat(config.stateDirectory)).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    expect(mocks.startHttpServer).not.toHaveBeenCalled()
+  })
+
+  it('forwards api models with the resolved key and upstream model id', async () => {
+    const config = await apiConfig({
+      lmstudio: { baseUrl: 'http://127.0.0.1:1234/v1', apiKeyEnv: 'LM_KEY' },
+    })
+    let forward: ForwardRequest | undefined
+    let service: ChatService | undefined
+    mocks.startHttpServer.mockImplementation(
+      async (
+        _config: ServerConfiguration,
+        chatService: ChatService,
+        _event: unknown,
+        forwardRequest: ForwardRequest,
+      ) => {
+        service = chatService
+        forward = forwardRequest
+        return {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          close: async () => undefined,
+        }
+      },
+    )
+    const relayed = { status: 200, contentType: 'application/json', body: null }
+    mocks.forwardChatCompletion.mockResolvedValue(relayed)
+    await startBridge(config, {
+      ...runtime,
+      environment: { LM_KEY: 'lm-secret', OTHER: 'ignored' },
+    })
+    if (forward === undefined || service === undefined)
+      throw new Error('HTTP server did not receive the forwarder')
+    const signal = new AbortController().signal
+    const body = { model: 'qwen-local', messages: [] }
+    await expect(forward(apiModel, body, signal)).resolves.toBe(relayed)
+    expect(mocks.forwardChatCompletion).toHaveBeenCalledWith(
+      {
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        apiKey: 'lm-secret',
+        model: 'qwen3-0.6b-mlx',
+      },
+      body,
+      7_000,
+      signal,
+    )
+    expect(() =>
+      forward?.({ ...apiModel, upstream: 'missing' }, body, signal),
+    ).toThrow('upstream missing is not configured')
+    await expect(
+      service.complete(
+        'owner',
+        parseChatRequest({
+          model: 'qwen-local',
+          messages: [{ role: 'user', content: 'hello' }],
+        }),
+        signal,
+      ),
+    ).rejects.toThrow('model not configured')
+    expect(mocks.launchSession).not.toHaveBeenCalled()
+  })
+
+  it('forwards without a key when the upstream declares none', async () => {
+    const config = await apiConfig({
+      lmstudio: { baseUrl: 'http://127.0.0.1:1234/v1' },
+    })
+    let forward: ForwardRequest | undefined
+    mocks.startHttpServer.mockImplementation(
+      async (
+        _config: ServerConfiguration,
+        _service: ChatService,
+        _event: unknown,
+        forwardRequest: ForwardRequest,
+      ) => {
+        forward = forwardRequest
+        return {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          close: async () => undefined,
+        }
+      },
+    )
+    mocks.forwardChatCompletion.mockResolvedValue({
+      status: 200,
+      contentType: 'application/json',
+      body: null,
+    })
+    await startBridge(config, { ...runtime, environment: {} })
+    const signal = new AbortController().signal
+    await forward?.(apiModel, { model: 'qwen-local' }, signal)
+    expect(mocks.forwardChatCompletion).toHaveBeenCalledWith(
+      { baseUrl: 'http://127.0.0.1:1234/v1', model: 'qwen3-0.6b-mlx' },
+      { model: 'qwen-local' },
+      7_000,
+      signal,
+    )
   })
 })

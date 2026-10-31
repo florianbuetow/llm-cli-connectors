@@ -119,6 +119,30 @@ The server prints its base URL as JSON, for example:
 
 Runtime diagnostics go to stderr. The server only binds to loopback addresses.
 
+For a persistent tmux session instead of the foreground command above, run
+`just start`. It starts `just run serve --config data/runtime/server.json` in
+the exact tmux session `llm-cli-connectors-bridge` and is safe to repeat. The
+`data/` directory is gitignored; create that file by copying the tracked
+`server.template.json` and filling in your paths, bridge key, and models. Only
+the template is ever committed.
+
+When the bridge runs in a tmux session named `llm-cli-connectors-bridge`, stop
+it gracefully with:
+
+```bash
+just stop
+```
+
+This sends an interrupt to that exact tmux session. The bridge then closes its
+HTTP server and every open backend session before the tmux session exits. Pass
+a different exact session name as the first argument when needed, for example
+`just stop integration-bridge`.
+
+Run `just debug` in another terminal to inspect backend sessions on the
+bridge's separate tmux socket. Like `tmon`, it waits for an unattached session
+and opens the newest one read-only. Detach with Ctrl-b d to return to your
+terminal, or press q while waiting.
+
 ### Send the first request
 
 In a second terminal, load the bridge key from the private config without printing it, then send a request. The `model` field is the configured alias, `codex-local`.
@@ -209,6 +233,39 @@ If you change the configured port, update the base URL in the framework client t
 
 The server requires explicit configuration; it has no defaults for paths, credentials, models, or timeouts. The quick-start script writes the full configuration shape. Add more entries to `models` to expose additional locally installed CLIs. Give each one a unique `id`, an absolute executable path, an absolute trusted workspace, and a model name accepted by that CLI.
 
+### API pass-through
+
+A model entry with `"backend": "api"` forwards requests to a named OpenAI-compatible API instead of a CLI. Declare the APIs once under `upstreams`, then reference them by name from any number of models:
+
+```json
+{
+  "upstreams": {
+    "lmstudio": { "baseUrl": "http://127.0.0.1:1234/v1" },
+    "ollama": { "baseUrl": "http://127.0.0.1:11434/v1" },
+    "openrouter": {
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "apiKeyEnv": "OPENROUTER_API_KEY"
+    }
+  },
+  "models": [
+    {
+      "id": "qwen-local",
+      "backend": "api",
+      "upstream": "lmstudio",
+      "model": "qwen3-0.6b-mlx"
+    },
+    {
+      "id": "router-model",
+      "backend": "api",
+      "upstream": "openrouter",
+      "model": "vendor/model"
+    }
+  ]
+}
+```
+
+`baseUrl` must be an `http` or `https` URL ending at the API version root; the bridge appends `/chat/completions`. `apiKeyEnv` names an environment variable of the `serve` process whose value is sent as the bearer token; omit it for local servers without authentication. A configured variable that is unset stops `serve` before it binds the port. Clients still authenticate with the bridge key. The request body is forwarded as is, with only `model` replaced by the upstream model id, and the upstream status, content type, and body are relayed unchanged, so streaming and tool calls work exactly as the upstream supports them. Pass-through models take no `executable`, `workspace`, `settings`, or `environment` and never create a CLI session.
+
 Supported model settings are capability-gated:
 
 | Setting                | Supported backends               |
@@ -220,6 +277,11 @@ Supported model settings are capability-gated:
 Unknown setting names and unsupported backend settings are rejected before a CLI session starts. `reasoning_effort` and `verbosity` require nonempty strings; `temperature` must be finite and between 0 and 2; `top_p` must be finite and between 0 and 1. The selected CLI interprets vendor-specific string values.
 
 The API implements `POST /v1/chat/completions`, `GET /v1/models`, and `GET /v1/models/{id}`. Its supported subset includes text messages and text content parts, system/developer/user/assistant/tool roles, one choice, serial function tools, `tool_choice` values `auto` and `none`, and text responses. `stream: true`, parallel tool calls, multiple choices, images, audio, files, and unsupported generation parameters return explicit errors.
+
+The bridge renders those HTTP messages as readable CLI prompts. The system text
+starts with `SYSTEM PROMPT:`, developer text with `DEVELOPER INSTRUCTIONS:`, user turns with `MESSAGE FROM USER:`, and tool
+results with `RESULT FROM TOOL CALL:`. Interactive CLIs never receive a raw
+JSON message array.
 
 Function `parameters` schemas must explicitly declare `"type": "object"` at the root. Primitive and array roots, and roots without a type, are rejected before a session is allocated. Object properties may contain supported nested primitive, array, and object schemas.
 
