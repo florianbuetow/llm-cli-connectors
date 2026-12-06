@@ -8,6 +8,7 @@ import { ChatService } from '../../src/application/complete-chat.js'
 import { startHttpServer } from '../../src/cli/http-server.js'
 import type { ServerConfiguration } from '../../src/cli/configuration.js'
 import type { ForwardRequest } from '../../src/cli/http-server.js'
+import { BridgeError } from '../../src/domain/chat-completion.js'
 
 const noForward: ForwardRequest = () => {
   throw new Error('must not forward')
@@ -148,6 +149,78 @@ describe('HTTP contract', () => {
           type: 'server_error',
           param: null,
           code: 'internal_error',
+        },
+      })
+    } finally {
+      await server.close()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('surfaces curated BridgeError timeout code and message from session failures', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bridge-http-timeout-'))
+    const config: ServerConfiguration = {
+      host: '127.0.0.1',
+      port: 0,
+      stateDirectory: directory,
+      socketPath: join(directory, 'router.sock'),
+      requestTimeoutMs: 1_000,
+      toolTimeoutMs: 1_000,
+      idleTimeoutMs: 1_000,
+      maxBodyBytes: 1_000,
+      credentials: [{ key: 'test-key', scope: 'owner' }],
+      models: [
+        {
+          id: 'model/test',
+          backend: 'fixture',
+          executable: '/usr/bin/node',
+          workspace: directory,
+          model: 'test',
+          settings: {},
+          environment: {},
+        },
+      ],
+    }
+    const service = new ChatService({
+      newId: randomUUID,
+      now: Date.now,
+      requestTimeoutMs: 1_000,
+      toolTimeoutMs: 1_000,
+      idleTimeoutMs: 1_000,
+      event: () => undefined,
+      start: async () => {
+        throw new BridgeError(
+          'timeout',
+          'pasted prompt verification timed out',
+          null,
+        )
+      },
+    })
+    const server = await startHttpServer(
+      config,
+      service,
+      () => undefined,
+      noForward,
+    )
+    try {
+      const response = await fetch(`${server.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer test-key',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'model/test',
+          messages: [{ role: 'user', content: 'hello' }],
+        }),
+      })
+      expect(response.status).toBe(504)
+      expect(await response.json()).toEqual({
+        error: {
+          message: 'pasted prompt verification timed out',
+          type: 'invalid_request_error',
+          param: null,
+          code: 'timeout',
         },
       })
     } finally {

@@ -17,6 +17,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 
 import { formatPrompt } from '../../src/cli/prompt-format.js'
 import { launchSession, type LaunchedSession } from '../../src/cli/tmux.js'
+import { BridgeError } from '../../src/domain/chat-completion.js'
 import {
   registerOwnedTmuxServer,
   stopOwnedTmuxServer,
@@ -327,8 +328,12 @@ describe('tmux runtime', () => {
     })
     sessions.push(timeoutSession)
     await timeoutSession.inject([{ role: 'user', content: 'never finishes' }])
-    await expect(waitForTurnEnd(timeoutSession)).rejects.toThrow(
-      'backend turn-end marker timed out',
+    await expect(waitForTurnEnd(timeoutSession)).rejects.toMatchObject({
+      code: 'timeout',
+      message: 'backend turn-end marker timed out',
+    })
+    await expect(waitForTurnEnd(timeoutSession)).rejects.toBeInstanceOf(
+      BridgeError,
     )
 
     const stoppedSession = await launchSession({
@@ -342,9 +347,16 @@ describe('tmux runtime', () => {
     })
     sessions.push(stoppedSession)
     await stoppedSession.stop()
-    await expect(waitForTurnEnd(stoppedSession)).rejects.toThrow(
-      'CLI exited before ending the turn',
-    )
+    await expect(waitForTurnEnd(stoppedSession)).rejects.toMatchObject({
+      code: 'session_unavailable',
+      message: 'CLI exited before ending the turn',
+    })
+    await expect(
+      stoppedSession.inject([{ role: 'user', content: 'after stop' }]),
+    ).rejects.toMatchObject({
+      code: 'session_unavailable',
+      message: 'cannot inject into a stopped CLI session',
+    })
   })
 
   test('preserves trailing semicolons in direct command arguments and environment', async () => {
@@ -526,7 +538,10 @@ describe('tmux runtime', () => {
           readiness_timeout_ms: 100,
         },
       }),
-    ).rejects.toThrow('expected pane text timed out')
+    ).rejects.toMatchObject({
+      code: 'timeout',
+      message: 'expected pane text timed out',
+    })
     await expectTmuxSessionAbsent(socket, sessionName('readiness-timeout'))
     await expect(
       launchSession({

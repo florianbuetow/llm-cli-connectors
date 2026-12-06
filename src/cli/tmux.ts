@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
+import { BridgeError } from '../domain/chat-completion.js'
 import {
   createBackendLaunch,
   type BackendName,
@@ -318,7 +319,11 @@ async function waitForRawInput(
   const deadline = Date.now() + timeoutMs
   for (;;) {
     if (!(await alive())) {
-      throw new TmuxSessionError('CLI exited before enabling raw input')
+      throw new BridgeError(
+        'session_unavailable',
+        'CLI exited before enabling raw input',
+        null,
+      )
     }
     try {
       const darwin = process.platform === 'darwin'
@@ -343,7 +348,11 @@ async function waitForRawInput(
       }
     }
     if (Date.now() >= deadline) {
-      throw new TmuxSessionError('backend raw-input readiness timed out')
+      throw new BridgeError(
+        'timeout',
+        'backend raw-input readiness timed out',
+        null,
+      )
     }
     await new Promise<void>((resolveWait) => setTimeout(resolveWait, 25))
   }
@@ -372,7 +381,11 @@ async function waitForReadinessMarker(
   const deadline = Date.now() + readiness.timeoutMs
   for (;;) {
     if (!(await alive())) {
-      throw new TmuxSessionError('CLI exited before reporting readiness')
+      throw new BridgeError(
+        'session_unavailable',
+        'CLI exited before reporting readiness',
+        null,
+      )
     }
     try {
       if ((await readFile(path, 'utf8')).includes(readiness.marker)) return
@@ -388,7 +401,11 @@ async function waitForReadinessMarker(
       }
     }
     if (Date.now() >= deadline) {
-      throw new TmuxSessionError('backend readiness marker timed out')
+      throw new BridgeError(
+        'timeout',
+        'backend readiness marker timed out',
+        null,
+      )
     }
     await new Promise<void>((resolveWait) => setTimeout(resolveWait, 25))
   }
@@ -427,7 +444,11 @@ async function waitForTurnEndMarker(
   const deadline = Date.now() + marker.timeoutMs
   for (;;) {
     if (!(await alive())) {
-      throw new TmuxSessionError('CLI exited before ending the turn')
+      throw new BridgeError(
+        'session_unavailable',
+        'CLI exited before ending the turn',
+        null,
+      )
     }
     try {
       const status = await lstat(marker.path)
@@ -445,7 +466,11 @@ async function waitForTurnEndMarker(
       }
     }
     if (Date.now() >= deadline) {
-      throw new TmuxSessionError('backend turn-end marker timed out')
+      throw new BridgeError(
+        'timeout',
+        'backend turn-end marker timed out',
+        null,
+      )
     }
     await new Promise<void>((resolveWait) => setTimeout(resolveWait, 25))
   }
@@ -468,14 +493,16 @@ async function waitForPaneText(
   const deadline = Date.now() + timeoutMs
   for (;;) {
     if (!(await alive())) {
-      throw new TmuxSessionError(
+      throw new BridgeError(
+        'session_unavailable',
         'CLI exited before expected pane text appeared',
+        null,
       )
     }
     const pane = await tmux(socket, ['capture-pane', '-p', '-J', '-t', session])
     if (pane.stdout.includes(expected)) return
     if (Date.now() >= deadline) {
-      throw new TmuxSessionError('expected pane text timed out')
+      throw new BridgeError('timeout', 'expected pane text timed out', null)
     }
     await new Promise<void>((resolveWait) => setTimeout(resolveWait, 25))
   }
@@ -557,7 +584,11 @@ async function waitForPastedText(
   const deadline = Date.now() + timeoutMs
   for (;;) {
     if (!(await alive())) {
-      throw new TmuxSessionError('CLI exited before the pasted prompt appeared')
+      throw new BridgeError(
+        'session_unavailable',
+        'CLI exited before the pasted prompt appeared',
+        null,
+      )
     }
     const pane = await tmux(socket, ['capture-pane', '-p', '-J', '-t', session])
     if (
@@ -569,7 +600,11 @@ async function waitForPastedText(
       return
     }
     if (Date.now() >= deadline) {
-      throw new TmuxSessionError('pasted prompt verification timed out')
+      throw new BridgeError(
+        'timeout',
+        'pasted prompt verification timed out',
+        null,
+      )
     }
     await new Promise<void>((resolveWait) => setTimeout(resolveWait, 25))
   }
@@ -832,7 +867,11 @@ export async function launchSession(
     identity: { tmuxSession: session, pid: panePid },
     async inject(messages: readonly unknown[]): Promise<void> {
       if (!(await alive())) {
-        throw new TmuxSessionError('cannot inject into a stopped CLI session')
+        throw new BridgeError(
+          'session_unavailable',
+          'cannot inject into a stopped CLI session',
+          null,
+        )
       }
       let payload: string
       try {
