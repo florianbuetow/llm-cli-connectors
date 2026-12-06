@@ -481,6 +481,71 @@ async function waitForPaneText(
   }
 }
 
+const PANE_RULE = /^─{20,}\s*$/
+const ANTIGRAVITY_SCROLL_MARKER = /^>\s+↑\s+(\d+)\s+more lines?\s*$/
+
+/**
+ * Codex and Antigravity collapse a long paste into a placeholder that states
+ * its size. The placeholder counts must match the payload exactly.
+ */
+export function pastePlaceholderShown(pane: string, payload: string): boolean {
+  for (const chars of pane.matchAll(/\[Pasted Content (\d+) chars\]/g)) {
+    if (Number(chars[1]) === payload.length) return true
+  }
+  const lineCount = payload.split('\n').length
+  for (const lines of pane.matchAll(/\[Pasted text #\d+ \+(\d+) lines\]/g)) {
+    if (Number(lines[1]) === lineCount) return true
+  }
+  return false
+}
+
+/**
+ * Inline pastes under a CLI's collapse threshold can still overflow the input
+ * box vertically. Verify the scrolled input box shows a non-empty exact suffix
+ * of the payload right up to the closing box border.
+ */
+export function scrolledPasteShown(pane: string, payload: string): boolean {
+  const compactPayload = payload.replaceAll(/\s/g, '')
+  if (compactPayload.length === 0) return false
+  const lines = pane.split('\n')
+
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const marker = (lines[index] ?? '').match(ANTIGRAVITY_SCROLL_MARKER)
+    if (marker === null || Number(marker[1]) < 1) continue
+    const end = lines.findIndex(
+      (line, position) => position > index && PANE_RULE.test(line),
+    )
+    if (end === -1) return false
+    const visible = lines
+      .slice(index + 1, end)
+      .join('')
+      .replaceAll(/\s/g, '')
+    return (
+      visible.length > 0 &&
+      visible.length < compactPayload.length &&
+      compactPayload.endsWith(visible)
+    )
+  }
+
+  const rules = lines.reduce<number[]>((positions, line, index) => {
+    if (PANE_RULE.test(line)) positions.push(index)
+    return positions
+  }, [])
+  if (rules.length === 1 && rules[0] !== undefined && rules[0] > 0) {
+    const visibleLines = lines.slice(0, rules[0])
+    if (visibleLines.every((line) => /^(?:  |› |\s*$)/.test(line))) {
+      const visible = visibleLines.join('').replaceAll(/\s/g, '')
+      return (
+        visible.length > 0 &&
+        visible.length < compactPayload.length &&
+        compactPayload.endsWith(visible)
+      )
+    }
+  }
+
+  return false
+}
+
 async function waitForPastedText(
   socket: string,
   session: string,
@@ -497,7 +562,9 @@ async function waitForPastedText(
     const pane = await tmux(socket, ['capture-pane', '-p', '-J', '-t', session])
     if (
       pane.stdout.includes(payload) ||
-      pane.stdout.replaceAll(/\s/g, '').includes(compactPayload)
+      pane.stdout.replaceAll(/\s/g, '').includes(compactPayload) ||
+      pastePlaceholderShown(pane.stdout, payload) ||
+      scrolledPasteShown(pane.stdout, payload)
     ) {
       return
     }

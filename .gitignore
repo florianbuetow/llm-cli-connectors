@@ -16,3 +16,4 @@ npm-debug.log*
 .copier-answers.yml
 .omx/
 data/
+.agents/
