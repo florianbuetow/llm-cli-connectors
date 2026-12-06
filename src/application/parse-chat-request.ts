@@ -107,6 +107,7 @@ export function parseChatRequest(input: unknown): ChatRequest {
       'parallel_tool_calls',
       'stream',
       'n',
+      'max_tokens',
       'response_format',
       'reasoning_effort',
       'verbosity',
@@ -130,6 +131,15 @@ export function parseChatRequest(input: unknown): ChatRequest {
     )
   if (raw['n'] !== undefined && raw['n'] !== 1)
     throw new BridgeError('unsupported_parameter', 'only n=1 is supported', 'n')
+  if (
+    raw['max_tokens'] !== undefined &&
+    (!Number.isInteger(raw['max_tokens']) || Number(raw['max_tokens']) <= 0)
+  )
+    throw new BridgeError(
+      'invalid_request',
+      'max_tokens must be a positive integer',
+      'max_tokens',
+    )
   if (
     raw['parallel_tool_calls'] !== undefined &&
     raw['parallel_tool_calls'] !== false

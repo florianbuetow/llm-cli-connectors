@@ -61,6 +61,7 @@ describe('parseChatRequest', () => {
       parallel_tool_calls: false,
       stream: false,
       n: 1,
+      max_tokens: 6000,
       response_format: { type: 'text' },
       reasoning_effort: 'high',
       verbosity: 'medium',
@@ -114,6 +115,31 @@ describe('parseChatRequest', () => {
       'stream',
     ],
     [{ model: 'm', messages: [user], n: 2 }, 'unsupported_parameter', 'n'],
+    [
+      { model: 'm', messages: [user], max_tokens: 0 },
+      'invalid_request',
+      'max_tokens',
+    ],
+    [
+      { model: 'm', messages: [user], max_tokens: -1 },
+      'invalid_request',
+      'max_tokens',
+    ],
+    [
+      { model: 'm', messages: [user], max_tokens: 1.5 },
+      'invalid_request',
+      'max_tokens',
+    ],
+    [
+      { model: 'm', messages: [user], max_tokens: '6000' },
+      'invalid_request',
+      'max_tokens',
+    ],
+    [
+      { model: 'm', messages: [user], max_tokens: null },
+      'invalid_request',
+      'max_tokens',
+    ],
     [
       { model: 'm', messages: [user], parallel_tool_calls: true },
       'unsupported_parameter',

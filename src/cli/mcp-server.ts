@@ -437,13 +437,11 @@ export async function runMcp(config: McpConfig, io: McpIo): Promise<void> {
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        await writeChunk(
-          io.stderr,
-          `MCP router operation failed: ${errorDetails(cause)}\n`,
-        )
+        const details = errorDetails(cause)
+        await writeChunk(io.stderr, `MCP router operation failed: ${details}\n`)
         await writer.error(message.id, {
           code: -32603,
-          message: 'Router operation failed',
+          message: `Router operation failed: ${details}`,
         })
       }
     } finally {

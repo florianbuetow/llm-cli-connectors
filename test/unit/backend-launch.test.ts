@@ -400,7 +400,6 @@ describe('backend launch configuration', () => {
           'settings.json',
           'installation_id',
           'keybindings.json',
-          'antigravity-oauth-token',
           'cache/onboarding.json',
           'cache/nux_state.json',
         ].map((relativePath) => ({

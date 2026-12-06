@@ -276,7 +276,7 @@ Supported model settings are capability-gated:
 
 Unknown setting names and unsupported backend settings are rejected before a CLI session starts. `reasoning_effort` and `verbosity` require nonempty strings; `temperature` must be finite and between 0 and 2; `top_p` must be finite and between 0 and 1. The selected CLI interprets vendor-specific string values.
 
-The API implements `POST /v1/chat/completions`, `GET /v1/models`, and `GET /v1/models/{id}`. Its supported subset includes text messages and text content parts, system/developer/user/assistant/tool roles, one choice, serial function tools, `tool_choice` values `auto` and `none`, and text responses. `stream: true`, parallel tool calls, multiple choices, images, audio, files, and unsupported generation parameters return explicit errors.
+The API implements `POST /v1/chat/completions`, `GET /v1/models`, and `GET /v1/models/{id}`. Its supported subset includes text messages and text content parts, system/developer/user/assistant/tool roles, one choice, serial function tools, `tool_choice` values `auto` and `none`, and text responses. A positive integer `max_tokens` is accepted for compatibility but is not enforced by CLI backends. `stream: true`, parallel tool calls, multiple choices, images, audio, files, and unsupported generation parameters return explicit errors.
 
 The bridge renders those HTTP messages as readable CLI prompts. The system text
 starts with `SYSTEM PROMPT:`, developer text with `DEVELOPER INSTRUCTIONS:`, user turns with `MESSAGE FROM USER:`, and tool
@@ -330,7 +330,7 @@ just ci
 
 The offline suite exercises local HTTP, Unix sockets, tmux, stdio MCP, the packed npm artifact, and LangChain.js, Vercel AI SDK, and Mastra against a deterministic CLI fixture. Authenticated live provider smoke tests are separate and use the installed CLIs' existing account logins. Use `just smoke-frameworks --config <file> --report reports/framework-smoke.json`; subset runs report which backends and frameworks did not run. Do not interpret a subset as full matrix acceptance.
 
-The host environments are macOS, Linux, and Windows through WSL2. Linux/WSL2 launch branches are covered by unit tests; run live smoke tests on an authenticated host to verify a particular installation. Development and full validation also require Semgrep, codespell, CodeQL, Gitleaks, ShellCheck, and shfmt. `just ci` runs these checks and mutation testing; no check requires hosted services or live network data.
+The host environments are macOS, Linux, and Windows through WSL2. Linux/WSL2 launch branches are covered by unit tests; run live smoke tests on an authenticated host to verify a particular installation. Development and full validation also require Semgrep, codespell, CodeQL, Gitleaks, ShellCheck, and shfmt. `just ci` runs these checks; no check requires hosted services or live network data.
 
 ## License
 

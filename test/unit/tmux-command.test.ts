@@ -579,7 +579,6 @@ describe('tmux command execution', () => {
         'settings.json',
         'installation_id',
         'keybindings.json',
-        'antigravity-oauth-token',
       ]) {
         await writeFile(join(auth, name), `fixture ${name}`)
       }

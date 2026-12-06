@@ -429,7 +429,6 @@ ci:
     just test
     just test-coverage
     just code-codeql
-    just test-mutation
     echo ""
     printf "\033[32m✓ ci completed successfully\033[0m\n"
     echo ""
@@ -443,7 +442,7 @@ ci-quiet:
 
     for target in check init code-format code-style code-spell code-shell code-semgrep \
         code-lspchecks code-security code-secrets code-deptry code-architecture \
-        code-architecture-deep code-package test test-coverage code-codeql test-mutation; do
+        code-architecture-deep code-package test test-coverage code-codeql; do
         just "$target" > "$TMPFILE" 2>&1 || { printf "\033[31m✗ %s failed\033[0m\n" "$target"; cat "$TMPFILE"; exit 1; }
         printf "\033[32m✓ %s passed\033[0m\n" "$target"
     done

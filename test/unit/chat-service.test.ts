@@ -674,6 +674,15 @@ describe('ChatService', () => {
         name: 'bridge_tool_0',
         args: { query: 1 },
         toolChoice: 'auto' as const,
+        message:
+          'tool arguments do not match the schema: $.query: expected string, got number',
+      },
+      {
+        name: 'bridge_tool_0',
+        args: {},
+        toolChoice: 'auto' as const,
+        message:
+          'tool arguments do not match the schema: $.query: missing required property',
       },
       {
         name: 'bridge_tool_0',
@@ -702,7 +711,12 @@ describe('ChatService', () => {
           testCase.name,
           testCase.args,
         ),
-      ).rejects.toMatchObject({ code: 'tool_error' })
+      ).rejects.toMatchObject({
+        code: 'tool_error',
+        ...(testCase.message === undefined
+          ? {}
+          : { message: testCase.message }),
+      })
       await test.service.answer(launch.sessionId, launch.token, 'done')
       await pending
       await test.service.close()

@@ -12,7 +12,7 @@ import {
   type ConversationMessage,
   type JsonValue,
 } from '../domain/conversation-router.js'
-import { matchesSchema } from '../domain/tool-schema.js'
+import { schemaMismatch } from '../domain/tool-schema.js'
 
 export interface SessionProcess {
   readonly mcpAfterPrompt?: boolean
@@ -261,10 +261,11 @@ export class ChatService {
         'tool is not available for this request',
         null,
       )
-    if (!matchesSchema(tool.function.parameters, args))
+    const mismatch = schemaMismatch(tool.function.parameters, args)
+    if (mismatch !== null)
       throw new BridgeError(
         'tool_error',
-        'tool arguments do not match the schema',
+        `tool arguments do not match the schema: ${mismatch}`,
         null,
       )
     const callId = `call_${this.options.newId()}`

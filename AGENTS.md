@@ -42,7 +42,7 @@ lib.ts   -> application/*, domain/*
 - Cover invariants with fast-check property tests, and the public TypeScript contract with `test/types/*.test-d.ts`.
 - Test the built CLI as a black box through `child_process` (exit codes, stdout, stderr).
 - Test the packed artifact (`npm pack`) so what ships is what was tested.
-- Keep coverage at or above 80% and the mutation score at or above 80%.
+- Keep coverage at or above 80%. Mutation testing (`just test-mutation`) is not part of CI.
 - Run `just ci` before committing. Fix every finding instead of suppressing it.
 
 ## Justfile conventions

@@ -130,64 +130,107 @@ function matchesType(type: unknown, value: unknown): boolean {
   return typeof value === type
 }
 
-export function matchesSchema(schema: unknown, value: unknown): boolean {
+function describeType(value: unknown): string {
+  if (value === null) return 'null'
+  if (Array.isArray(value)) return 'array'
+  return typeof value
+}
+
+function describeValue(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
+
+function childPath(path: string, key: string | number): string {
+  if (typeof key === 'number') return `${path}[${key}]`
+  return /^[A-Za-z_$][\w$]*$/u.test(key)
+    ? `${path}.${key}`
+    : `${path}[${JSON.stringify(key)}]`
+}
+
+/**
+ * Explains why a value does not match a schema, naming the JSON path and the
+ * failed rule, or returns null when the value matches.
+ */
+export function schemaMismatch(
+  schema: unknown,
+  value: unknown,
+  path = '$',
+): string | null {
   const s = record(schema, 'schema')
   if (s['type'] !== undefined) {
     const types = Array.isArray(s['type']) ? s['type'] : [s['type']]
-    if (!types.some((type) => matchesType(type, value))) return false
+    if (!types.some((type) => matchesType(type, value)))
+      return `${path}: expected ${types.map(String).join(' or ')}, got ${describeType(value)}`
   }
   if (
     Array.isArray(s['enum']) &&
     !s['enum'].some((item) => isDeepStrictEqual(item, value))
   )
-    return false
+    return `${path}: not one of ${s['enum'].map(describeValue).join(', ')}`
   if (Object.hasOwn(s, 'const') && !isDeepStrictEqual(s['const'], value))
-    return false
-  if (
-    Array.isArray(s['anyOf']) &&
-    !s['anyOf'].some((child) => matchesSchema(child, value))
-  )
-    return false
+    return `${path}: expected constant ${describeValue(s['const'])}`
+  if (Array.isArray(s['anyOf'])) {
+    const reasons: string[] = []
+    for (const child of s['anyOf']) {
+      const reason = schemaMismatch(child, value, path)
+      if (reason === null) {
+        reasons.length = 0
+        break
+      }
+      reasons.push(reason)
+    }
+    if (reasons.length > 0 || s['anyOf'].length === 0)
+      return `${path}: matches none of the alternatives (${reasons.join('; ')})`
+  }
   if (typeof value === 'number') {
-    if (typeof s['minimum'] === 'number' && value < s['minimum']) return false
-    if (typeof s['maximum'] === 'number' && value > s['maximum']) return false
+    if (typeof s['minimum'] === 'number' && value < s['minimum'])
+      return `${path}: ${value} is below minimum ${s['minimum']}`
+    if (typeof s['maximum'] === 'number' && value > s['maximum'])
+      return `${path}: ${value} is above maximum ${s['maximum']}`
   }
   if (typeof value === 'string') {
-    if (
-      typeof s['minLength'] === 'number' &&
-      [...value].length < s['minLength']
-    )
-      return false
-    if (
-      typeof s['maxLength'] === 'number' &&
-      [...value].length > s['maxLength']
-    )
-      return false
+    const length = [...value].length
+    if (typeof s['minLength'] === 'number' && length < s['minLength'])
+      return `${path}: length ${length} is below minLength ${s['minLength']}`
+    if (typeof s['maxLength'] === 'number' && length > s['maxLength'])
+      return `${path}: length ${length} is above maxLength ${s['maxLength']}`
   }
   if (Array.isArray(value)) {
     if (typeof s['minItems'] === 'number' && value.length < s['minItems'])
-      return false
+      return `${path}: ${value.length} items is below minItems ${s['minItems']}`
     if (typeof s['maxItems'] === 'number' && value.length > s['maxItems'])
-      return false
-    if (
-      s['items'] !== undefined &&
-      !value.every((item) => matchesSchema(s['items'], item))
-    )
-      return false
+      return `${path}: ${value.length} items is above maxItems ${s['maxItems']}`
+    if (s['items'] !== undefined) {
+      for (const [index, item] of value.entries()) {
+        const reason = schemaMismatch(s['items'], item, childPath(path, index))
+        if (reason !== null) return reason
+      }
+    }
   } else if (typeof value === 'object' && value !== null) {
     const object = record(value, 'arguments')
     const properties =
       s['properties'] === undefined ? {} : record(s['properties'], 'properties')
-    if (
-      Array.isArray(s['required']) &&
-      s['required'].some((key) => !Object.hasOwn(object, String(key)))
-    )
-      return false
+    if (Array.isArray(s['required'])) {
+      for (const key of s['required']) {
+        if (!Object.hasOwn(object, String(key)))
+          return `${childPath(path, String(key))}: missing required property`
+      }
+    }
     for (const [key, item] of Object.entries(object)) {
       if (Object.hasOwn(properties, key)) {
-        if (!matchesSchema(properties[key], item)) return false
-      } else if (s['additionalProperties'] === false) return false
+        const reason = schemaMismatch(
+          properties[key],
+          item,
+          childPath(path, key),
+        )
+        if (reason !== null) return reason
+      } else if (s['additionalProperties'] === false)
+        return `${childPath(path, key)}: unexpected property`
     }
   }
-  return true
+  return null
+}
+
+export function matchesSchema(schema: unknown, value: unknown): boolean {
+  return schemaMismatch(schema, value) === null
 }

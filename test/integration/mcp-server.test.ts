@@ -852,7 +852,11 @@ describe('stdio MCP sidecar', () => {
       .toEqual({
         jsonrpc: '2.0',
         id: 'failed-answer',
-        error: { code: -32603, message: 'Router operation failed' },
+        error: {
+          code: -32603,
+          message:
+            'Router operation failed: router rejected request with HTTP 500: router unavailable',
+        },
       })
     const diagnostics = test.errors.read()?.toString('utf8') ?? ''
     expect(diagnostics).toContain('router rejected request with HTTP 500')

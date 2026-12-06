@@ -117,7 +117,6 @@ export function antigravityLaunch(options: BackendOptions): BackendLaunch {
         'settings.json',
         'installation_id',
         'keybindings.json',
-        'antigravity-oauth-token',
       ].map((name) => ({
         relativePath: `gemini/antigravity-cli/${name}`,
         sourcePath: join(home, '.gemini', 'antigravity-cli', name),
