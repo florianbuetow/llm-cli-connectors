@@ -86,7 +86,7 @@ help:
     @printf "  %-40s %s\n" "help" "Show this help message"
     @echo ""
     @printf "\033[0;33mRun & Build:\033[0m\n"
-    @printf "  %-40s %s\n" "run -- <args>" "Run the CLI from source (e.g. just run -- --help)"
+    @printf "  %-40s %s\n" "run [ARGS]" "Run the CLI from source (default: serve data/runtime/server.json)"
     @printf "  %-40s %s\n" "debug" "Watch and attach to bridge backend tmux sessions"
     @printf "  %-40s %s\n" "build" "Compile production JavaScript"
     @echo ""
@@ -206,12 +206,28 @@ stop SESSION="llm-cli-connectors-bridge":
     printf "\033[32m✓ bridge session %s and its backend sessions stopped\033[0m\n" "$session"
     echo ""
 
+[positional-arguments]
 run *ARGS:
-    @echo ""
-    @printf "\033[34m=== Running CLI from Source ===\033[0m\n"
-    @npm run --silent dev -- {{ ARGS }}
-    @printf "\033[32m✓ run completed successfully\033[0m\n"
-    @echo ""
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo ""
+    printf "\033[34m=== Running CLI from Source ===\033[0m\n"
+    if [[ "${1:-}" == "--" ]]; then
+        shift
+    fi
+    if [[ "$#" -eq 0 ]]; then
+        if [[ ! -f data/runtime/server.json ]]; then
+            printf "\033[31m✗ run failed: data/runtime/server.json is missing\033[0m\n"
+            printf "  Copy server.template.json there and fill in your paths, key, and models.\n"
+            printf "  Or pass CLI arguments explicitly, e.g. just run --help\n"
+            echo ""
+            exit 1
+        fi
+        set -- serve --config data/runtime/server.json
+    fi
+    npm run --silent dev -- "$@"
+    printf "\033[32m✓ run completed successfully\033[0m\n"
+    echo ""
 
 debug: start
     @echo ""
